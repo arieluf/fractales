@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generador de Fractales con Lupa</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #1a1a1a;
+            color: #f0f0f0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 0;
+            padding: 20px;
+        }
+
+        h1 {
+            margin-bottom: 10px;
+            font-weight: 300;
+            letter-spacing: 2px;
+        }
+
+        .controls {
+            background: #2d2d2d;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            margin-bottom: 20px;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        select, button, input {
+            padding: 8px 12px;
+            border-radius: 4px;
+            border: none;
+            font-size: 14px;
+        }
+
+        select {
+            background: #444;
+            color: white;
+            border: 1px solid #555;
+        }
+
+        button {
+            background: #007acc;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        button:hover {
+            background: #005fa3;
+        }
+
+        button.reset {
+            background: #cc3300;
+        }
+
+        button.reset:hover {
+            background: #992600;
+        }
+
+        /* Contenedor flexible para Canvas y Lupa */
+        .workspace {
+            display: flex;
+            gap: 20px;
+            align-items: flex-start;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .canvas-container {
+            position: relative;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            border: 2px solid #444;
+        }
+
+        canvas {
+            display: block;
+            background: #000;
+            cursor: crosshair;
+        }
+
+        /* Estilos específicos para la Lupa */
+        .magnifier-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: #222;
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid #444;
+        }
+
+        .magnifier-title {
+            font-size: 0.9em;
+            margin-bottom: 5px;
+            color: #aaa;
+        }
+
+        #minimapCanvas {
+            border: 1px solid #666;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(0,0,0,0.5);
+        }
+
+        .info {
+            margin-top: 15px;
+            font-size: 0.9em;
+            color: #aaa;
+            text-align: center;
+            max-width: 800px;
+        }
+        
+        .highlight {
+            color: #4da6ff;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Visor de Fractales con Lupa</h1>
+
+    <div class="controls">
+        <label for="formula">Fórmula:</label>
+        <select id="formula">
+            <option value="mandelbrot">Mandelbrot (Clásico)</option>
+            <option value="julia">Julia Set (Variante)</option>
+            <option value="burning">Burning Ship</option>
+        </select>
+        
+        <label for="iterations">Iteraciones:</label>
+        <input type="number" id="iterations" value="100" min="50" max="2000" style="width: 60px;">
+
+        <button onclick="drawFractal()">Actualizar Calidad</button>
+        <button class="reset" onclick="resetView()">Reiniciar Vista</button>
+    </div>
+
+    <div class="workspace">
+        <!-- Canvas Principal -->
+        <div class="canvas-container">
+            <canvas id="fractalCanvas" width="800" height="600"></canvas>
+        </div>
+
+        <!-- Panel de Lupa / Minimapa -->
+        <div class="magnifier-container">
+            <span class="magnifier-title">Lupa / Mapa Global</span>
+            <canvas id="minimapCanvas" width="200" height="150"></canvas>
+            <div style="font-size: 0.8em; color: #888; margin-top:5px;">Clic aquí para moverte</div>
+        </div>
+    </div>
+
+    <div class="info">
+        <p><span class="highlight">Canvas Principal:</span> Clic para hacer ZOOM IN.</p>
+        <p><span class="highlight">Lupa (Mapa):</span> Clic para MOVERTE a esa zona sin cambiar el zoom.</p>
+        <p>El recuadro rojo en la lupa indica tu área de visión actual.</p>
+    </div>
+
+    <script>
+        const mainCanvas = document.getElementById('fractalCanvas');
+        const mainCtx = mainCanvas.getContext('2d');
+        
+        const miniCanvas = document.getElementById('minimapCanvas');
+        const miniCtx = miniCanvas.getContext('2d');
+
+        const formulaSelect = document.getElementById('formula');
+        const iterationsInput = document.getElementById('iterations');
+
+        // Configuración de la vista
+        let view = {
+            centerX: -0.5,
+            centerY: 0,
+            zoom: 200 // Pixeles por unidad
+        };
+
+        // Constante para Julia Set
+        const juliaC = { x: -0.7, y: 0.27015 };
+
+        // Función principal de dibujado
+        function drawFractal() {
+            // 1. Dibujar el mapa pequeño (Lupa global)
+            drawMinimap();
+
+            // 2. Dibujar el canvas principal en alta resolución
+            drawMainCanvas();
+        }
+
+        function drawMainCanvas() {
+            const width = mainCanvas.width;
+            const height = mainCanvas.height;
+            const imageData = mainCtx.createImageData(width, height);
+            const data = imageData.data;
+            
+            const maxIter = parseInt(iterationsInput.value);
+            const type = formulaSelect.value;
+            const scale = view.zoom;
+
+            for (let x = 0; x < width; x++) {
+                for (let y = 0; y < height; y++) {
+                    let cx = (x - width / 2) / scale + view.centerX;
+                    let cy = (y - height / 2) / scale + view.centerY;
+
+                    let zx, zy, iter;
+                    
+                    if (type === 'mandelbrot') {
+                        zx = 0; zy = 0;
+                        iter = iterate(zx, zy, cx, cy, maxIter, type);
+                    } else if (type === 'julia') {
+                        zx = cx; zy = cy;
+                        iter = iterate(zx, zy, juliaC.x, juliaC.y, maxIter, type);
+                    } else if (type === 'burning') {
+                        zx = 0; zy = 0;
+                        iter = iterate(zx, zy, cx, cy, maxIter, type);
+                    }
+
+                    const color = getColor(iter, maxIter);
+                    const pxIndex = (y * width + x) * 4;
+                    data[pxIndex] = color.r;
+                    data[pxIndex + 1] = color.g;
+                    data[pxIndex + 2] = color.b;
+                    data[pxIndex + 3] = 255;
+                }
+            }
+            mainCtx.putImageData(imageData, 0, 0);
+        }
+
+        // Dibuja el minimapa en baja resolución para rapidez
+        function drawMinimap() {
+            const w = miniCanvas.width;
+            const h = miniCanvas.height;
+            const type = formulaSelect.value;
+            
+            // Definir los límites globales del minimapa
+            // Mandelbrot suele verse bien en X: [-2.5, 1.5], Y: [-1.5, 1.5]
+            // Ajustamos el aspect ratio
+            const rangeX = 3.5; 
+            const rangeY = rangeX * (h / w);
+            const minX = -2.0 - (rangeX/2) + 0.5; // Centrado aprox
+            const minY = -rangeY / 2;
+
+            const scaleX = w / rangeX;
+            const scaleY = h / rangeY;
+
+            const imgData = miniCtx.createImageData(w, h);
+            const data = imgData.data;
+            
+            // Baja calidad para el minimapa (más rápido)
+            const maxIterMini = 64; 
+
+            for (let x = 0; x < w; x++) {
+                for (let y = 0; y < h; y++) {
+                    let cx = (x / scaleX) + minX;
+                    let cy = (y / scaleY) + minY;
+
+                    let zx = 0, zy = 0;
+                    // Para el minimapa, simplificamos: siempre dibujamos la forma base (tipo Mandelbrot)
+                    // para que sirva de mapa, incluso si estamos viendo Julia.
+                    let iter = iterate(zx, zy, cx, cy, maxIterMini, type === 'burning' ? 'burning' : 'mandelbrot');
+                    
+                    const color = getColor(iter, maxIterMini);
+                    // Oscurecer un poco el mapa para que resalte el cuadro rojo
+                    const factor = 0.7; 
+                    
+                    const pxIndex = (y * w + x) * 4;
+                    data[pxIndex] = color.r * factor;
+                    data[pxIndex + 1] = color.g * factor;
+                    data[pxIndex + 2] = color.b * factor;
+                    data[pxIndex + 3] = 255;
+                }
+            }
+            miniCtx.putImageData(imgData, 0, 0);
+
+            // Dibujar el rectángulo rojo de posición actual
+            drawViewportRect(minX, minY, scaleX, scaleY);
+        }
+
+        function drawViewportRect(mapMinX, mapMinY, mapScaleX, mapScaleY) {
+            const w = mainCanvas.width;
+            const h = mainCanvas.height;
+            const zoom = view.zoom;
+
+            // Calcular las coordenadas de las esquinas del canvas principal en el mundo real
+            const currentMinX = (0 - w/2)/zoom + view.centerX;
+            const currentMaxX = (w - w/2)/zoom + view.centerX;
+            const currentMinY = (0 - h/2)/zoom + view.centerY;
+            const currentMaxY = (h - h/2)/zoom + view.centerY;
+
+            // Convertir esas coordenadas reales a píxeles del minimapa
+            const rectX = (currentMinX - mapMinX) * mapScaleX;
+            const rectY = (currentMinY - mapMinY) * mapScaleY;
+            const rectW = (currentMaxX - currentMinX) * mapScaleX;
+            const rectH = (currentMaxY - currentMinY) * mapScaleY;
+
+            miniCtx.strokeStyle = '#ff0000';
+            miniCtx.lineWidth = 2;
+            miniCtx.strokeRect(rectX, rectY, rectW, rectH);
+        }
+
+        function iterate(zx, zy, cx, cy, maxIter, type) {
+            let x = zx;
+            let y = zy;
+            let i = 0;
+            const limit = 4;
+
+            while (i < maxIter) {
+                let x2 = x * x;
+                let y2 = y * y;
+
+                if (x2 + y2 > limit) break;
+
+                if (type === 'burning') {
+                    let absX = Math.abs(x);
+                    let absY = Math.abs(y);
+                    let nextX = absX * absX - absY * absY + cx;
+                    let nextY = 2 * absX * absY + cy;
+                    x = nextX;
+                    y = nextY;
+                } else {
+                    let nextX = x2 - y2 + cx;
+                    let nextY = 2 * x * y + cy;
+                    x = nextX;
+                    y = nextY;
+                }
+                i++;
+            }
+            return i;
+        }
+
+        function getColor(iteration, maxIter) {
+            if (iteration === maxIter) {
+                return { r: 0, g: 0, b: 0 };
+            }
+            // Paleta simple y efectiva
+            const red = iteration * 7 % 255;
+            const green = iteration * 13 % 255;
+            const blue = iteration * 23 % 255;
+            return { r: red, g: green, b: blue };
+        }
+
+        function resetView() {
+            view.centerX = -0.5;
+            view.centerY = 0;
+            view.zoom = 200;
+            drawFractal();
+        }
+
+        // --- EVENTOS ---
+
+        // 1. Clic en el Canvas Principal: ZOOM IN
+        mainCanvas.addEventListener('click', (e) => {
+            const rect = mainCanvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            const width = mainCanvas.width;
+            const height = mainCanvas.height;
+            const scale = view.zoom;
+
+            // Mover el centro al punto clickeado
+            const newCenterX = (x - width / 2) / scale + view.centerX;
+            const newCenterY = (y - height / 2) / scale + view.centerY;
+
+            view.centerX = newCenterX;
+            view.centerY = newCenterY;
+            view.zoom *= 2; // Zoom duplo
+
+            drawFractal();
+        });
+
+        // 2. Clic en el Minimapa: MOVER VISTA (PAN)
+        miniCanvas.addEventListener('click', (e) => {
+            const rect = miniCanvas.getBoundingClientRect();
+            const mx = e.clientX - rect.left;
+            const my = e.clientY - rect.top;
+
+            // Coordenadas del minimapa (fijas para referencia)
+            const w = miniCanvas.width;
+            const h = miniCanvas.height;
+            const rangeX = 3.5; 
+            const rangeY = rangeX * (h / w);
+            const minX = -2.0 - (rangeX/2) + 0.5; 
+            const minY = -rangeY / 2;
+            
+            const scaleX = w / rangeX;
+            const scaleY = h / rangeY;
+
+            // Convertir clic del minimapa a coordenadas complejas
+            const targetX = (mx / scaleX) + minX;
+            const targetY = (my / scaleY) + minY;
+
+            // Actualizar vista
+            view.centerX = targetX;
+            view.centerY = targetY;
+            // No cambiamos el zoom, solo nos movemos
+            
+            drawFractal();
+        });
+
+        // Eventos de controles
+        formulaSelect.addEventListener('change', drawFractal);
+        iterationsInput.addEventListener('change', drawFractal);
+
+        // Inicializar
+        window.onload = drawFractal;
+
+    </script>
+</body>
+</html>
